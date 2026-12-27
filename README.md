@@ -8,7 +8,7 @@ A small program that runs next to a Ghost node and shows it in your browser, on 
 
 The dashboard listens on 127.0.0.1 only and talks to the node through the node's own local connection. Nothing is reachable from other computers.
 
-It is installed with the node by the one-line install at https://get.specter.cash.
+It ships with the node. Follow the [verification guide](https://get.specter.cash) before installing a release.
 
 ## Running it
 
@@ -52,18 +52,20 @@ The Mining panel has a payout address field. It takes `0x` and 40 hex characters
 
 ### Restart and updates
 
-The Restart and updates panel restarts the node, shows whether daily updates are on and when they last ran, runs an update at once and turns daily updates on or off. The dashboard reads the service names from the files the installer wrote: the launchd agent in `~/Library/LaunchAgents` (macOS) or the systemd user unit in `${XDG_CONFIG_HOME:-~/.config}/systemd/user` (Linux) whose program is `<node-dir>/bin/geth` is the node, and the one whose program is `<node-dir>/update` is the updater (with the installer, `com.ghostcoin.node` and `com.ghostcoin.node.update`, or `ghost-node.service` and `ghost-node-update.timer`).
+A standard installation leaves updates manual. **Install latest update** runs the verified updater once. Installing a new version restarts the node. To add a daily schedule, run the verified installer with `GHOST_AUTO_UPDATE=1`. If a schedule is installed, the panel shows when it last ran and lets you turn it on or off.
+
+The dashboard reads the service names from the files the installer wrote: the launchd agent in `~/Library/LaunchAgents` (macOS) or the systemd user unit in `${XDG_CONFIG_HOME:-~/.config}/systemd/user` (Linux) whose program is `<node-dir>/bin/geth` is the node, and the one whose program is `<node-dir>/update` is the updater (with the installer, `com.ghostcoin.node` and `com.ghostcoin.node.update`, or `ghost-node.service` and `ghost-node-update.timer`).
 
 | Action | macOS | Linux |
 | --- | --- | --- |
 | Restart node | `launchctl kickstart -k gui/<uid>/<node label>` | `systemctl --user restart <node unit>` |
-| Updates on | `launchctl bootstrap gui/<uid> <update plist>` | `systemctl --user enable --now <update timer>` |
-| Updates off | `launchctl bootout gui/<uid>/<update label>` (the plist is kept) | `systemctl --user disable --now <update timer>` |
-| Update now | `<node-dir>/update` | `<node-dir>/update` |
+| Updates on | `launchctl enable gui/<uid>/<update label>`, then `launchctl bootstrap gui/<uid> <update plist>` | `systemctl --user enable --now <update timer>` |
+| Updates off | `launchctl disable gui/<uid>/<update label>`, then `launchctl bootout gui/<uid>/<update label>` (the plist is kept) | `systemctl --user disable --now <update timer>` |
+| Install latest update | `<node-dir>/update` | `<node-dir>/update` |
 | On or off | `launchctl print gui/<uid>/<update label>` | `systemctl --user is-enabled <update timer>` |
 | Last run | time of the agent's log (`<node-dir>/update.log`) | the timer's `LastTriggerUSec` |
 
-After a restart the dashboard waits up to a minute for the node to answer again and says so. "Update now" shows the updater's output (the last 64 KiB). Commands run with fixed arguments, never through a shell, and one restart or update runs at a time. On macOS the update agent stays in `~/Library/LaunchAgents`, so launchd loads it again at the next login, and the updater itself may turn daily updates back on when it reinstalls the node; the panel always shows the state read back. On Windows the node starts from its login entry (`geth service start`), not a scheduled task, so these controls say they are not available there yet.
+After a restart the dashboard waits up to a minute for the node to answer again. **Install latest update** shows the last 64 KiB of output. Commands run with fixed arguments. Only one restart or update runs at a time. On macOS the dashboard saves the daily update preference across logins. On Windows the node starts from its login entry (`geth service start`), not a scheduled task, so these controls say they are not available there yet.
 
 The controls are `POST /api/node/restart`, `POST /api/updates/run`, `POST /api/updates/on` and `POST /api/updates/off`, and the state is `GET /api/updates`, all behind the dashboard key and the Origin check.
 
