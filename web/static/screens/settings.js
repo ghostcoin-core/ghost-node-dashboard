@@ -15,7 +15,7 @@
   var NOT_RUNNING = "Start the node to change mining.";
   var NOT_AVAILABLE = "Updates and restart are not available on this computer.";
   var RESTART_WAIT = "Restarting the node and waiting for it to answer again…";
-  var RUN_WAIT = "Checking for an update. This can take a few minutes…";
+  var RUN_WAIT = "Verifying and installing the latest release. This can take a few minutes…";
 
   var el = {};
   var mining = { running: false, dragging: false, busy: false };
@@ -108,7 +108,7 @@
       var now = new Date();
       var clock = pad(t.getHours()) + ":" + pad(t.getMinutes());
       var day = t.toDateString() === now.toDateString() ? "today at " + clock : t.toLocaleDateString() + " " + clock;
-      return "Last checked " + day + " · up to date";
+      return "Last checked " + day;
     }
     if (s.lastRun) return "Last checked " + s.lastRun;
     return "Not checked yet";
@@ -291,15 +291,16 @@
     el.updatesSwitch = toggle("updates-on", "Update every day");
     el.updatesSwitch.disabled = true;
     el.updatesLast = h("p", { class: "st-desc", id: "st-updates-last", text: "Not checked yet" });
-    el.updatesRun = h("button", { type: "button", id: "updates-run", class: "st-button", disabled: true, text: "Check for an update now" });
+    el.updatesRun = h("button", { type: "button", id: "updates-run", class: "st-button", disabled: true, text: "Install latest update" });
     el.updatesNote = note("st-updates-note");
     el.updatesStatus = statusLine("st-updates-status");
     el.updatesOutput = h("pre", { id: "updates-output", class: "st-output", hidden: true });
 
-    root.appendChild(h("div", { class: "st-row st-switch-row" }, [
+    el.updatesSchedule = h("div", { class: "st-row st-switch-row", hidden: true }, [
       h("div", {}, [h("p", { class: "st-strong", text: "Update every day" }), el.updatesLast]),
       el.updatesSwitch,
-    ]));
+    ]);
+    root.appendChild(el.updatesSchedule);
     root.appendChild(h("div", { class: "st-actions" }, [el.updatesRun]));
     root.appendChild(el.updatesNote);
     root.appendChild(el.updatesStatus);
@@ -322,11 +323,12 @@
     service.on = s.on === true ? true : s.on === false ? false : null;
     setChecked(el.updatesSwitch, service.on === true);
     el.updatesSwitch.id = service.on === true ? "updates-off" : "updates-on";
+    el.updatesSchedule.hidden = !service.installed;
     el.updatesLast.textContent = lastChecked(s);
     if (!service.available) setNote(el.updatesNote, s.error || NOT_AVAILABLE);
     else if (s.error) setNote(el.updatesNote, s.error);
-    else if (!service.installed) setNote(el.updatesNote, "The daily update service is not installed on this computer.");
-    else setNote(el.updatesNote, "");
+    else if (!service.installed) setNote(el.updatesNote, "Updates are manual. Installing a new version restarts your node.");
+    else setNote(el.updatesNote, "Installing a new version restarts your node.");
     setNote(el.restartNote, service.available ? "" : s.error || NOT_AVAILABLE);
     if (!service.available && service.confirming) closeConfirm(false);
     setServiceDisabled(service.busy);

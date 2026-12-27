@@ -23,6 +23,7 @@ type fakeSystem struct {
 	mu       sync.Mutex
 	commands [][]string
 	updateOn bool
+	disabled bool // launchd override, retained across logins
 	// fail makes the command with this program name fail.
 	fail   string
 	output map[string]string
@@ -48,6 +49,10 @@ func (f *fakeSystem) run(ctx context.Context, name string, args ...string) ([]by
 			return []byte("disabled\n"), exitErr(1)
 		}
 		return []byte("enabled\n"), nil
+	case name == "launchctl" && args[0] == "disable":
+		f.disabled = true
+	case name == "launchctl" && args[0] == "enable":
+		f.disabled = false
 	case slices.Contains(args, "bootstrap"), slices.Contains(args, "enable"):
 		f.updateOn = true
 	case slices.Contains(args, "bootout"), slices.Contains(args, "disable"):
@@ -171,9 +176,9 @@ func TestServiceActions(t *testing.T) {
 
 			want := map[string][][]string{
 				"darwin restart": {{"launchctl", "kickstart", "-k", "gui/501/com.ghostcoin.node"}},
-				"darwin on": {{"launchctl", "bootstrap", "gui/501",
+				"darwin on": {{"launchctl", "enable", "gui/501/com.ghostcoin.node.update"}, {"launchctl", "bootstrap", "gui/501",
 					filepath.Join(home, "Library", "LaunchAgents", "com.ghostcoin.node.update.plist")}},
-				"darwin off":    {{"launchctl", "bootout", "gui/501/com.ghostcoin.node.update"}},
+				"darwin off":    {{"launchctl", "disable", "gui/501/com.ghostcoin.node.update"}, {"launchctl", "bootout", "gui/501/com.ghostcoin.node.update"}},
 				"linux restart": {{"systemctl", "--user", "restart", "ghost-node.service"}},
 				"linux on":      {{"systemctl", "--user", "enable", "--now", "ghost-node-update.timer"}},
 				"linux off":     {{"systemctl", "--user", "disable", "--now", "ghost-node-update.timer"}},
@@ -286,6 +291,49 @@ func TestServiceNotInstalled(t *testing.T) {
 		if len(sys.commands) != 0 {
 			t.Errorf("%s ran %q", goos, sys.commands)
 		}
+	}
+}
+
+func TestMacUpdatePreferenceAtLogin(t *testing.T) {
+	ctx := context.Background()
+	sys := &fakeSystem{}
+	env := Env{GOOS: "darwin", Home: t.TempDir(), UID: 501, NodeDir: t.TempDir(), Run: sys.run}
+	installDarwin(t, env.Home, env.NodeDir)
+	// Start with a previously unloaded agent whose plist remains in place.
+	for _, on := range []bool{false, true, false} {
+		if res, _ := env.SetUpdates(ctx, on); !res.OK {
+			t.Fatal(res)
+		}
+		sys.updateOn = !sys.disabled // next login loads enabled agents
+		if st := env.Updates(ctx); st.On == nil || *st.On != on {
+			t.Fatalf("daily setting after login: %+v, want %t", st, on)
+		}
+	}
+	sys.fail = "launchctl"
+	if res, _ := env.SetUpdates(ctx, true); res.OK || !sys.disabled {
+		t.Fatalf("failed to persist preference but reported success: %+v", res)
+	}
+}
+
+func TestManualUpdates(t *testing.T) {
+	ctx := context.Background()
+	sys := &fakeSystem{}
+	env := Env{GOOS: "linux", Home: t.TempDir(), NodeDir: t.TempDir(), Run: sys.run}
+	installLinux(t, env.UnitDir(), env.NodeDir)
+	for _, suffix := range []string{"timer", "service"} {
+		if err := os.Remove(filepath.Join(env.UnitDir(), "ghost-node-update."+suffix)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, env.UpdateScript(), "#!/bin/sh\n", 0700)
+	if st := env.Updates(ctx); !st.Available || st.Installed || st.Error != "" || st.On != nil {
+		t.Fatalf("manual update state: %+v", st)
+	}
+	if res := env.RunUpdate(ctx); !res.OK {
+		t.Fatal(res)
+	}
+	if got := sys.actions(); len(got) != 1 || !slices.Equal(got[0], []string{env.UpdateScript()}) {
+		t.Errorf("expected a single manual run, got %v", got)
 	}
 }
 

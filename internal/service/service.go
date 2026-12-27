@@ -379,7 +379,7 @@ func (e Env) Updates(ctx context.Context) UpdateState {
 	}
 	st.Available = true
 	if s.Update == "" {
-		st.Error = "the daily updater is not installed"
+		// A manual installation has an update command without a schedule.
 		return st
 	}
 	st.Installed, st.Service = true, s.Update
@@ -418,19 +418,32 @@ func (e Env) Updates(ctx context.Context) UpdateState {
 	return st
 }
 
-// SetUpdates turns daily updates on or off. It does nothing when they are
-// already so.
+// SetUpdates changes the daily schedule. Manual installations do not have one.
 func (e Env) SetUpdates(ctx context.Context, on bool) (Result, UpdateState) {
 	word := map[bool]string{true: "on", false: "off"}[on]
 	s, err := e.Find()
 	if err != nil {
 		return Result{Error: "Cannot turn updates " + word + ": " + err.Error() + "."}, e.Updates(ctx)
 	}
+	state := e.Updates(ctx)
 	if s.Update == "" {
-		return Result{Error: "Cannot turn updates " + word + ": the daily updater is not installed. Run the node installer again to set it up."}, e.Updates(ctx)
+		return Result{Error: "Updates are manual. To schedule daily updates, run the verified installer with GHOST_AUTO_UPDATE=1."}, state
 	}
-	if st := e.Updates(ctx); st.On != nil && *st.On == on {
-		return Result{OK: true, Message: "Daily updates are already " + word + "."}, st
+	matches := state.On != nil && *state.On == on
+	if e.GOOS == "darwin" && (!on || !matches) {
+		// bootout alone lasts only until the next login. Persist an
+		// opt-out even if an earlier dashboard already unloaded the job.
+		action := "disable"
+		if on {
+			action = "enable"
+		}
+		cmd := []string{"launchctl", action, e.domain() + "/" + s.Update}
+		if out, err := e.run(ctx, cmd); err != nil {
+			return Result{Command: cmd, Output: out, Error: "Could not save the update preference: " + describe(ctx, err) + "."}, e.Updates(ctx)
+		}
+	}
+	if matches {
+		return Result{OK: true, Message: "Daily updates are already " + word + "."}, state
 	}
 	argv := e.UpdatesCommand(s, on)
 	out, err := e.run(ctx, argv)
@@ -439,8 +452,8 @@ func (e Env) SetUpdates(ctx context.Context, on bool) (Result, UpdateState) {
 	switch {
 	case err != nil:
 		res.Error = "Turning updates " + word + " failed: " + describe(ctx, err) + "."
-	case st.On != nil && *st.On != on:
-		res.Error = "The command ran, but daily updates do not read as " + word + " yet."
+	case st.On == nil || *st.On != on:
+		res.Error = "Could not confirm that daily updates are " + word + "."
 	default:
 		res.OK, res.Message = true, "Daily updates are "+word+"."
 	}

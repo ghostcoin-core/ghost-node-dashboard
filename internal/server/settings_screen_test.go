@@ -19,6 +19,7 @@ func TestSettingsScreenFiles(t *testing.T) {
 		`"/api/mining"`, `"/api/node"`, `"/api/updates"`,
 		`"/api/mining/cores"`, `"/api/mining/pause"`, `"/api/mining/resume"`, `"/api/mining/payout"`,
 		`"/api/node/restart"`, `"/api/updates/run"`, `"/api/updates/on"`, `"/api/updates/off"`,
+		`"Install latest update"`, `Updates are manual.`, `el.updatesSchedule.hidden = !service.installed`,
 		`role: "switch"`, `"aria-checked"`, `"aria-live": "polite"`,
 		`/^0x[0-9a-fA-F]{40}$/`,
 		`id: "st-cores"`, `"st-mine"`,
